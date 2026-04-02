@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kamels — Admin Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #060e07; }
+  #api-banner {
+    position: fixed; bottom: 16px; right: 16px; z-index: 9999;
+    background: #0a1a0b; border: 1px solid #1e3a20; border-radius: 12px;
+    padding: 12px 16px; font-family: sans-serif; font-size: 12px;
+    color: #4a7a4a; max-width: 320px;
+  }
+  #api-banner strong { color: #c8960c; display: block; margin-bottom: 6px; }
+  #api-banner input {
+    width: 100%; background: #060e07; border: 1px solid #1e3a20;
+    border-radius: 6px; padding: 6px 10px; color: #e2e8f0;
+    font-size: 12px; margin-top: 4px; outline: none;
+  }
+  #api-banner button {
+    margin-top: 6px; background: linear-gradient(135deg,#01411c,#1a6b3c);
+    border: none; border-radius: 6px; color: white; font-size: 11px;
+    padding: 5px 12px; cursor: pointer; width: 100%;
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<div id="api-banner">
+  <strong>✦ AI Assistant Setup</strong>
+  Enter your Anthropic API key to enable the AI chat feature.
+  <input type="password" id="api-key-input" placeholder="sk-ant-..." />
+  <button onclick="
+    window.__ANTHROPIC_KEY = document.getElementById('api-key-input').value;
+    document.getElementById('api-banner').style.display='none';
+    alert('AI Assistant activated!');
+  ">Activate AI</button>
+</div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+// Patch fetch for Anthropic API to inject key from banner
+const _originalFetch = window.fetch;
+window.fetch = function(url, opts) {
+  if (typeof url === 'string' && url.includes('anthropic.com') && window.__ANTHROPIC_KEY) {
+    opts = opts || {};
+    opts.headers = { ...(opts.headers||{}), 'x-api-key': window.__ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' };
+  }
+  return _originalFetch(url, opts);
+};
+
+import { useState, useEffect, useRef } from "react";
+
+// ─── MOCK DATA ────────────────────────────────────────────────────────────────
+const SEED_BUSINESSES = [
+  { id: "BIZ001", name: "Julius Berger Nigeria PLC", sector: "Construction", contact: "Emeka Okafor", email: "e.okafor@julius-berger.com", phone: "08031234567", lga: "Victoria Island, Lagos", employees: 14, devices: 14, tier: "Enterprise", monthlyNGN: 201600, status: "Active", joined: "2026-01-15" },
+  { id: "BIZ002", name: "Saipem Nigeria Ltd", sector: "Oil & Gas", contact: "Ngozi Adeyemi", email: "n.adeyemi@saipem.com", phone: "08059876543", lga: "Port Harcourt, Rivers", employees: 9, devices: 9, tier: "Enterprise", monthlyNGN: 129600, status: "Active", joined: "2026-02-03" },
+  { id: "BIZ003", name: "Dangote Industries Ltd", sector: "Manufacturing", contact: "Aliyu Musa", email: "a.musa@dangote.com", phone: "07012345678", lga: "Ikoyi, Lagos", employees: 6, devices: 5, tier: "Enterprise", monthlyNGN: 72000, status: "Active", joined: "2026-02-20" },
+  { id: "BIZ004", name: "Halogen Security Ltd", sector: "Security Services", contact: "Tunde Balogun", email: "t.balogun@halogen.ng", phone: "08123456789", lga: "Ikeja, Lagos", employees: 22, devices: 18, tier: "Enterprise", monthlyNGN: 259200, status: "Active", joined: "2026-03-01" },
+  { id: "BIZ005", name: "RCC Nigeria Ltd", sector: "Construction", contact: "Chidi Nwachukwu", email: "c.nwachukwu@rcc.ng", phone: "08098765432", lga: "Abuja, FCT", employees: 4, devices: 4, tier: "Pro", monthlyNGN: 48000, status: "Trial", joined: "2026-03-18" },
+];
+
+const SEED_EMPLOYEES = [
+  { id: "EMP001", bizId: "BIZ001", name: "Chukwuemeka Nwosu", role: "Site Engineer", bootSize: "UK 9", deviceId: "KP-NG-00142", battery: 87, lastSeen: "Lekki-Epe Expressway", lastPing: "2 mins ago", status: "Active", subStatus: "Paid" },
+  { id: "EMP002", bizId: "BIZ001", name: "Yusuf Abdullahi", role: "Safety Officer", bootSize: "UK 10", deviceId: "KP-NG-00143", battery: 62, lastSeen: "Lagos-Ibadan Expressway", lastPing: "5 mins ago", status: "Active", subStatus: "Paid" },
+  { id: "EMP003", bizId: "BIZ001", name: "Adaeze Okonkwo", role: "Site Supervisor", bootSize: "UK 6", deviceId: "KP-NG-00144", battery: 34, lastSeen: "Third Mainland Bridge", lastPing: "1 min ago", status: "Active", subStatus: "Paid" },
+  { id: "EMP004", bizId: "BIZ002", name: "Segun Adesanya", role: "Rig Technician", bootSize: "UK 11", deviceId: "KP-NG-00201", battery: 91, lastSeen: "Bonny Island, Rivers", lastPing: "3 mins ago", status: "Active", subStatus: "Paid" },
+  { id: "EMP005", bizId: "BIZ002", name: "Grace Ekwe", role: "HSE Manager", bootSize: "UK 5", deviceId: "KP-NG-00202", battery: 15, lastSeen: "Port Harcourt GRA", lastPing: "8 mins ago", status: "Low Battery", subStatus: "Paid" },
+  { id: "EMP006", bizId: "BIZ003", name: "Musa Lawal", role: "Plant Operator", bootSize: "UK 8", deviceId: "KP-NG-00301", battery: 78, lastSeen: "Lekki Free Trade Zone", lastPing: "Just now", status: "Active", subStatus: "Paid" },
+  { id: "EMP007", bizId: "BIZ004", name: "Oluwafemi Adebayo", role: "Security Guard", bootSize: "UK 10", deviceId: "KP-NG-00401", battery: 55, lastSeen: "Victoria Island", lastPing: "4 mins ago", status: "Active", subStatus: "Paid" },
+  { id: "EMP008", bizId: "BIZ005", name: "Ibrahim Suleiman", role: "Foreman", bootSize: "UK 9", deviceId: "KP-NG-00501", battery: 0, lastSeen: "Abuja CBD", lastPing: "4 hrs ago", status: "Offline", subStatus: "Trial" },
+];
+
+const SEED_PARENTS = [
+  { id: "PAR001", parentName: "Mrs. Adunola Fashola", phone: "08034567890", email: "adunola.fashola@gmail.com", lga: "Lekki Phase 1, Lagos", childName: "Temi Fashola", age: 8, school: "Greensprings School, Lekki", shoeSize: "UK 2", deviceId: "KK-NG-00088", battery: 72, lastSeen: "Greensprings School", lastPing: "6 mins ago", status: "Active", subStatus: "Paid", plan: "Family" },
+  { id: "PAR002", parentName: "Mr. Babatunde Coker", phone: "08021234567", email: "b.coker@access.bank", lga: "Ikoyi, Lagos", childName: "Dami Coker", age: 11, school: "Chrisland School, VI", shoeSize: "UK 4", deviceId: "KK-NG-00089", battery: 88, lastSeen: "Chrisland School", lastPing: "3 mins ago", status: "Active", subStatus: "Paid", plan: "Family" },
+  { id: "PAR003", parentName: "Dr. Ngozi Osei", phone: "07098765432", email: "ngozi.osei@unilag.edu.ng", lga: "Yaba, Lagos", childName: "Kofi Osei", age: 7, school: "Dowen College, Lekki", shoeSize: "UK 1", deviceId: "KK-NG-00090", battery: 41, lastSeen: "Dowen College", lastPing: "22 mins ago", status: "Active", subStatus: "Paid", plan: "Basic" },
+  { id: "PAR004", parentName: "Alhaji Sani Abubakar", phone: "08155556789", email: "s.abubakar@kano.gov.ng", lga: "Maitama, Abuja", childName: "Zara Abubakar", age: 9, school: "AISAB, Abuja", shoeSize: "UK 3", deviceId: "KK-NG-00091", battery: 95, lastSeen: "American Int'l School, Abuja", lastPing: "1 min ago", status: "Active", subStatus: "Paid", plan: "Family" },
+  { id: "PAR005", parentName: "Mrs. Ifeoma Dike", phone: "09012345678", email: "ifeoma.dike@gmail.com", lga: "Surulere, Lagos", childName: "Chidi Dike", age: 6, school: "St. Gregory's College, Lagos", shoeSize: "UK 10 (toddler)", deviceId: "KK-NG-00092", battery: 8, lastSeen: "St. Gregory's College", lastPing: "2 hrs ago", status: "Low Battery", subStatus: "Paid", plan: "Basic" },
+  { id: "PAR006", parentName: "Mr. Emeka Eze", phone: "08087654321", email: "emeka.eze@dangote.com", lga: "GRA, Port Harcourt", childName: "Adaeze Eze", age: 10, school: "Rumuola Academy, PH", shoeSize: "UK 3", deviceId: "KK-NG-00093", battery: 0, lastSeen: "Last: Rumuola", lastPing: "18 hrs ago", status: "Offline", subStatus: "Trial", plan: "Basic" },
+];
+
+const SECTORS = ["Construction", "Oil & Gas", "Manufacturing", "Security Services", "Logistics", "Utilities", "Mining", "Other"];
+const SUBSCRIPTION_TIERS = ["Pro", "Enterprise", "SEN Partner"];
+const PARENT_PLANS = ["Basic", "Family", "SEN Partner"];
+const LAGOS_LGAS = ["Victoria Island", "Ikoyi", "Lekki Phase 1", "Lekki Phase 2", "Ajah", "Ikeja", "Surulere", "Yaba", "Gbagada", "Maryland", "Magodo", "Ojota", "Apapa"];
+const ALL_LGAS = [...LAGOS_LGAS, "Maitama, Abuja", "Asokoro, Abuja", "Wuse 2, Abuja", "GRA, Port Harcourt", "D-Line, Port Harcourt", "Kano City", "Ibadan South-West"];
+const SCHOOLS = ["Greensprings School, Lekki", "Chrisland School, VI", "Dowen College, Lekki", "Grange School, GRA", "AISAB, Abuja", "Hillcrest School, Jos", "British International School, Lagos", "St. Gregory's College, Lagos", "Rumuola Academy, PH", "Corona School, Lagos", "Other"];
+
+// ─── HELPERS ──────────────────────────────────────────────────────────────────
+const fmt = (n) => "₦" + n.toLocaleString("en-NG");
+const fmtUSD = (n) => "$" + (n / 1600).toFixed(0);
+const batteryColor = (b) => b > 40 ? "#22c55e" : b > 15 ? "#f59e0b" : "#ef4444";
+const statusBadge = {
+  "Active": { bg: "rgba(34,197,94,0.15)", text: "#22c55e", border: "rgba(34,197,94,0.3)" },
+  "Trial":  { bg: "rgba(251,191,36,0.15)", text: "#fbbf24", border: "rgba(251,191,36,0.3)" },
+  "Low Battery": { bg: "rgba(239,68,68,0.12)", text: "#f87171", border: "rgba(239,68,68,0.3)" },
+  "Offline": { bg: "rgba(100,116,139,0.15)", text: "#94a3b8", border: "rgba(100,116,139,0.3)" },
+  "Paid": { bg: "rgba(34,197,94,0.15)", text: "#22c55e", border: "rgba(34,197,94,0.3)" },
+};
+
+function Badge({ label, type }) {
+  const s = statusBadge[type || label] || statusBadge["Active"];
+  return (
+    <span style={{ background: s.bg, color: s.text, border: `1px solid ${s.border}`, padding: "2px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600, letterSpacing: "0.5px", fontFamily: "'Courier New', monospace", whiteSpace: "nowrap" }}>
+      {label}
+    </span>
+  );
+}
+
+function BatteryBar({ val }) {
+  const c = batteryColor(val);
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+      <div style={{ width: 42, height: 9, background: "#1e2a1e", borderRadius: 3, border: "1px solid #2d4a2d", overflow: "hidden", position: "relative" }}>
+        <div style={{ width: `${val}%`, height: "100%", background: c, borderRadius: 2, transition: "width 0.5s" }} />
+      </div>
+      <span style={{ fontSize: 11, color: c, fontFamily: "'Courier New', monospace", fontWeight: 600 }}>{val}%</span>
+    </div>
+  );
+}
+
+// ─── KPI CARD ────────────────────────────────────────────────────────────────
+function KPICard({ label, value, sub, accent, icon }) {
+  return (
+    <div style={{ background: "linear-gradient(135deg, #0e1f10 0%, #112214 100%)", border: "1px solid #1e3a20", borderRadius: 14, padding: "22px 24px", position: "relative", overflow: "hidden" }}>
+      <div style={{ position: "absolute", top: 0, right: 0, width: 80, height: 80, background: `radial-gradient(circle at top right, ${accent}18 0%, transparent 70%)` }} />
+      <div style={{ fontSize: 22, marginBottom: 6 }}>{icon}</div>
+      <div style={{ fontSize: 30, fontWeight: 800, color: accent, fontFamily: "'Courier New', monospace", lineHeight: 1.1 }}>{value}</div>
+      <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 4, fontWeight: 500, letterSpacing: "0.5px" }}>{label}</div>
+      {sub && <div style={{ fontSize: 11, color: "#4a7a4a", marginTop: 3 }}>{sub}</div>}
+    </div>
+  );
+}
+
+// ─── MODAL ───────────────────────────────────────────────────────────────────
+function Modal({ title, onClose, children }) {
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}
+         onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div style={{ background: "#0a1a0b", border: "1px solid #1e3a20", borderRadius: 16, width: "100%", maxWidth: 620, maxHeight: "90vh", overflow: "auto", padding: "32px 36px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 28 }}>
+          <h2 style={{ color: "#e8f5e8", fontSize: 20, fontWeight: 700, margin: 0 }}>{title}</h2>
+          <button onClick={onClose} style={{ background: "none", border: "none", color: "#64748b", fontSize: 22, cursor: "pointer", lineHeight: 1, padding: "0 4px" }}>×</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, children, hint }) {
+  return (
+    <div style={{ marginBottom: 18 }}>
+      <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#c8960c", letterSpacing: "1px", marginBottom: 6, textTransform: "uppercase", fontFamily: "'Courier New', monospace" }}>{label}</label>
+      {children}
+      {hint && <div style={{ fontSize: 11, color: "#4a6a4a", marginTop: 4 }}>{hint}</div>}
+    </div>
+  );
+}
+
+const inputStyle = { width: "100%", background: "#0e1f10", border: "1px solid #1e3a20", borderRadius: 8, padding: "10px 14px", color: "#e2e8f0", fontSize: 14, outline: "none", fontFamily: "inherit", boxSizing: "border-box" };
+const selectStyle = { ...inputStyle, cursor: "pointer" };
+const btnPrimary = { background: "linear-gradient(135deg, #01411c, #1a6b3c)", color: "white", border: "none", borderRadius: 9, padding: "12px 28px", fontSize: 14, fontWeight: 700, cursor: "pointer", letterSpacing: "0.5px" };
+const btnSecondary = { background: "transparent", color: "#94a3b8", border: "1px solid #1e3a20", borderRadius: 9, padding: "12px 24px", fontSize: 14, cursor: "pointer" };
+
+// ─── REGISTER BUSINESS MODAL ─────────────────────────────────────────────────
+function RegisterBusinessModal({ onClose, onSave }) {
+  const [form, setForm] = useState({ name: "", sector: "Construction", contact: "", email: "", phone: "", lga: "Victoria Island", tier: "Enterprise" });
+  const set = (k) => (e) => setForm(p => ({ ...p, [k]: e.target.value }));
+  const handleSave = () => {
+    if (!form.name || !form.contact || !form.email) return alert("Please fill in required fields.");
+    onSave({ ...form, id: `BIZ${String(Date.now()).slice(-3)}`, employees: 0, devices: 0, monthlyNGN: 0, status: "Trial", joined: new Date().toISOString().slice(0, 10) });
+    onClose();
+  };
+  return (
+    <Modal title="Register New Business" onClose={onClose}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 20px" }}>
+        <div style={{ gridColumn: "1/-1" }}>
+          <Field label="Company Name *"><input style={inputStyle} value={form.name} onChange={set("name")} placeholder="e.g. Julius Berger Nigeria PLC" /></Field>
+        </div>
+        <Field label="Industry Sector *">
+          <select style={selectStyle} value={form.sector} onChange={set("sector")}>
+            {SECTORS.map(s => <option key={s}>{s}</option>)}
+          </select>
+        </Field>
+        <Field label="Subscription Tier *">
+          <select style={selectStyle} value={form.tier} onChange={set("tier")}>
+            {SUBSCRIPTION_TIERS.map(t => <option key={t}>{t}</option>)}
+          </select>
+        </Field>
+        <Field label="Contact Person *"><input style={inputStyle} value={form.contact} onChange={set("contact")} placeholder="Full name" /></Field>
+        <Field label="Work Email *"><input style={inputStyle} value={form.email} onChange={set("email")} placeholder="name@company.com" type="email" /></Field>
+        <Field label="Phone Number *"><input style={inputStyle} value={form.phone} onChange={set("phone")} placeholder="080XXXXXXXX" /></Field>
+        <Field label="Location / LGA *">
+          <select style={selectStyle} value={form.lga} onChange={set("lga")}>
+            {ALL_LGAS.map(l => <option key={l}>{l}</option>)}
+          </select>
+        </Field>
+      </div>
+      <div style={{ marginTop: 8, padding: "14px 16px", background: "rgba(200,150,12,0.08)", border: "1px solid rgba(200,150,12,0.2)", borderRadius: 8, fontSize: 12, color: "#a0843a" }}>
+        💡 Enterprise: ₦14,400/device/month · Pro: ₦9,600/device/month · NSITF compliance documentation will be sent to the work email on registration.
+      </div>
+      <div style={{ display: "flex", gap: 12, marginTop: 24, justifyContent: "flex-end" }}>
+        <button style={btnSecondary} onClick={onClose}>Cancel</button>
+        <button style={btnPrimary} onClick={handleSave}>Register Business</button>
+      </div>
+    </Modal>
+  );
+}
+
+// ─── REGISTER EMPLOYEE MODAL ─────────────────────────────────────────────────
+function RegisterEmployeeModal({ businesses, onClose, onSave }) {
+  const [form, setForm] = useState({ bizId: businesses[0]?.id || "", name: "", role: "", bootSize: "UK 9", deviceId: "" });
+  const set = (k) => (e) => setForm(p => ({ ...p, [k]: e.target.value }));
+  const handleSave = () => {
+    if (!form.name || !form.bizId) return alert("Please fill in required fields.");
+    const devId = form.deviceId || `KP-NG-${String(Math.floor(Math.random() * 90000 + 10000))}`;
+    onSave({ ...form, id: `EMP${String(Date.now()).slice(-3)}`, deviceId: devId, battery: 100, lastSeen: "Not yet active", lastPing: "Never", status: "Active", subStatus: "Trial" });
+    onClose();
+  };
+  const sizes = ["UK 5","UK 6","UK 7","UK 8","UK 9","UK 10","UK 11","UK 12","UK 13"];
+  return (
+    <Modal title="Register New Employee" onClose={onClose}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 20px" }}>
+        <div style={{ gridColumn: "1/-1" }}>
+          <Field label="Company *">
+            <select style={selectStyle} value={form.bizId} onChange={set("bizId")}>
+              {businesses.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </Field>
+        </div>
+        <Field label="Employee Full Name *"><input style={inputStyle} value={form.name} onChange={set("name")} placeholder="e.g. Chukwuemeka Nwosu" /></Field>
+        <Field label="Job Role / Position"><input style={inputStyle} value={form.role} onChange={set("role")} placeholder="e.g. Site Engineer" /></Field>
+        <Field label="Boot Size *">
+          <select style={selectStyle} value={form.bootSize} onChange={set("bootSize")}>
+            {sizes.map(s => <option key={s}>{s}</option>)}
+          </select>
+        </Field>
+        <Field label="Device ID (optional)" hint="Leave blank to auto-assign">
+          <input style={inputStyle} value={form.deviceId} onChange={set("deviceId")} placeholder="KP-NG-XXXXX" />
+        </Field>
+      </div>
+      <div style={{ marginTop: 8, padding: "14px 16px", background: "rgba(34,197,94,0.07)", border: "1px solid rgba(34,197,94,0.2)", borderRadius: 8, fontSize: 12, color: "#4a9a6a" }}>
+        ✅ A KamelsPro GPS boot will be assigned to this employee. First 90 days free, then subscription billed to the company account.
+      </div>
+      <div style={{ display: "flex", gap: 12, marginTop: 24, justifyContent: "flex-end" }}>
+        <button style={btnSecondary} onClick={onClose}>Cancel</button>
+        <button style={btnPrimary} onClick={handleSave}>Register Employee</button>
+      </div>
+    </Modal>
+  );
+}
+
+// ─── REGISTER PARENT MODAL ───────────────────────────────────────────────────
+function RegisterParentModal({ onClose, onSave }) {
+  const [form, setForm] = useState({ parentName: "", phone: "", email: "", lga: "Lekki Phase 1, Lagos", childName: "", age: "", school: SCHOOLS[0], shoeSize: "UK 2", plan: "Family", deviceId: "" });
+  const set = (k) => (e) => setForm(p => ({ ...p, [k]: e.target.value }));
+  const handleSave = () => {
+    if (!form.parentName || !form.childName || !form.phone) return alert("Please fill in required fields.");
+    const devId = form.deviceId || `KK-NG-${String(Math.floor(Math.random() * 90000 + 10000))}`;
+    onSave({ ...form, id: `PAR${String(Date.now()).slice(-3)}`, deviceId: devId, battery: 100, lastSeen: "Not yet active", lastPing: "Never", status: "Active", subStatus: "Trial" });
+    onClose();
+  };
+  const kSizes = ["UK 10 (toddler)","UK 11","UK 12","UK 13","UK 1","UK 2","UK 3","UK 4","UK 5","UK 6","UK 7"];
+  const planPrice = { Basic: "₦4,800/mo", Family: "₦6,400/mo (up to 4 devices)", "SEN Partner": "₦8,000/device/mo" };
+  return (
+    <Modal title="Register Parent & Child" onClose={onClose}>
+      <div style={{ fontSize: 11, color: "#c8960c", fontWeight: 700, letterSpacing: "1.5px", marginBottom: 14, fontFamily: "'Courier New', monospace" }}>PARENT / GUARDIAN DETAILS</div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 20px" }}>
+        <Field label="Parent/Guardian Name *"><input style={inputStyle} value={form.parentName} onChange={set("parentName")} placeholder="e.g. Mrs. Adunola Fashola" /></Field>
+        <Field label="Phone Number *"><input style={inputStyle} value={form.phone} onChange={set("phone")} placeholder="080XXXXXXXX" /></Field>
+        <Field label="Email Address"><input style={inputStyle} value={form.email} onChange={set("email")} placeholder="parent@email.com" type="email" /></Field>
+        <Field label="Location / LGA *">
+          <select style={selectStyle} value={form.lga} onChange={set("lga")}>
+            {ALL_LGAS.map(l => <option key={l}>{l}</option>)}
+          </select>
+        </Field>
+      </div>
+      <div style={{ fontSize: 11, color: "#c8960c", fontWeight: 700, letterSpacing: "1.5px", margin: "18px 0 14px", fontFamily: "'Courier New', monospace" }}>CHILD DETAILS</div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 20px" }}>
+        <Field label="Child's Full Name *"><input style={inputStyle} value={form.childName} onChange={set("childName")} placeholder="e.g. Temi Fashola" /></Field>
+        <Field label="Age"><input style={inputStyle} value={form.age} onChange={set("age")} placeholder="e.g. 8" type="number" min="3" max="17" /></Field>
+        <div style={{ gridColumn: "1/-1" }}>
+          <Field label="School *">
+            <select style={selectStyle} value={form.school} onChange={set("school")}>
+              {SCHOOLS.map(s => <option key={s}>{s}</option>)}
+            </select>
+          </Field>
+        </div>
+        <Field label="Shoe Size *">
+          <select style={selectStyle} value={form.shoeSize} onChange={set("shoeSize")}>
+            {kSizes.map(s => <option key={s}>{s}</option>)}
+          </select>
+        </Field>
+        <Field label="Subscription Plan *">
+          <select style={selectStyle} value={form.plan} onChange={set("plan")}>
+            {PARENT_PLANS.map(p => <option key={p}>{p}</option>)}
+          </select>
+        </Field>
+      </div>
+      <div style={{ marginTop: 4, padding: "12px 16px", background: "rgba(200,150,12,0.08)", border: "1px solid rgba(200,150,12,0.15)", borderRadius: 8, fontSize: 12, color: "#a0843a" }}>
+        💡 Selected plan: <strong>{form.plan}</strong> — {planPrice[form.plan]}. Billed via Paystack (card, bank transfer, or USSD).
+      </div>
+      <div style={{ display: "flex", gap: 12, marginTop: 24, justifyContent: "flex-end" }}>
+        <button style={btnSecondary} onClick={onClose}>Cancel</button>
+        <button style={btnPrimary} onClick={handleSave}>Register Parent & Child</button>
+      </div>
+    </Modal>
+  );
+}
+
+// ─── AI ASSISTANT ────────────────────────────────────────────────────────────
+function AIAssistant({ businesses, employees, parents }) {
+  const [messages, setMessages] = useState([
+    { role: "assistant", content: `Hello! I'm the Kamels Admin AI. I have full visibility into your platform — ${businesses.length} businesses, ${employees.length} employees, and ${parents.length} parent registrations. Ask me anything: device status, subscription summaries, at-risk accounts, or next actions.` }
+  ]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const bottomRef = useRef(null);
+
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+
+  const systemPrompt = `You are the Kamels Nigeria admin AI assistant. Kamels is a GPS-embedded footwear company operating in Nigeria.
+
+Current platform data:
+BUSINESSES (${businesses.length} total):
+${businesses.map(b => `- ${b.name} (${b.sector}): ${b.employees} employees, ${b.devices} active devices, ${b.tier} tier, ₦${b.monthlyNGN.toLocaleString()}/month, Status: ${b.status}`).join("\n")}
+
+EMPLOYEES (${employees.length} total):
+${employees.map(e => {
+  const biz = businesses.find(b => b.id === e.bizId);
+  return `- ${e.name} (${biz?.name || "Unknown"}): ${e.role}, Device ${e.deviceId}, Battery ${e.battery}%, Last seen: ${e.lastSeen}, Status: ${e.status}`;
+}).join("\n")}
+
+PARENTS/KIDS (${parents.length} total):
+${parents.map(p => `- ${p.parentName} → child: ${p.childName} (age ${p.age}, ${p.school}), Device ${p.deviceId}, Battery ${p.battery}%, Status: ${p.status}, Plan: ${p.plan}`).join("\n")}
+
+Key metrics:
+- Total monthly subscription revenue: ₦${(businesses.reduce((a,b) => a + b.monthlyNGN, 0) + parents.filter(p=>p.subStatus==="Paid").length * 6400).toLocaleString()}
+- Offline devices: ${[...employees, ...parents].filter(x => x.status === "Offline").length}
+- Low battery alerts: ${[...employees, ...parents].filter(x => x.status === "Low Battery" || x.battery < 20).length}
+- Trial accounts (not yet converted): ${[...businesses.filter(b=>b.status==="Trial"), ...parents.filter(p=>p.subStatus==="Trial")].length}
+
+Context: Nigeria, exchange rate ₦1,600 = $1. Subscriptions billed via Paystack. MTN Nigeria IoT SIM. All amounts in NGN unless specified.
+
+Be concise, helpful, and commercially sharp. Highlight revenue opportunities, churn risks, and operational alerts. Use Nigerian business names and context naturally.`;
+
+  const send = async () => {
+    if (!input.trim() || loading) return;
+    const userMsg = { role: "user", content: input };
+    setMessages(prev => [...prev, userMsg]);
+    setInput("");
+    setLoading(true);
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1000,
+          system: systemPrompt,
+          messages: [...messages.filter(m => m.role !== "system"), userMsg].map(m => ({ role: m.role, content: m.content }))
+        })
+      });
+      const data = await res.json();
+      const reply = data.content?.[0]?.text || "I couldn't process that request.";
+      setMessages(prev => [...prev, { role: "assistant", content: reply }]);
+    } catch {
+      setMessages(prev => [...prev, { role: "assistant", content: "Connection error. Please try again." }]);
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+      <div style={{ flex: 1, overflowY: "auto", padding: "20px 0", display: "flex", flexDirection: "column", gap: 14 }}>
+        {messages.map((m, i) => (
+          <div key={i} style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start" }}>
+            <div style={{
+              maxWidth: "82%",
+              background: m.role === "user" ? "linear-gradient(135deg, #01411c, #1a6b3c)" : "#0e1f10",
+              border: `1px solid ${m.role === "user" ? "#1a6b3c" : "#1e3a20"}`,
+              borderRadius: m.role === "user" ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
+              padding: "12px 16px",
+              color: m.role === "user" ? "white" : "#cbd5e1",
+              fontSize: 13.5,
+              lineHeight: 1.6,
+              whiteSpace: "pre-wrap"
+            }}>
+              {m.role === "assistant" && <div style={{ fontSize: 10, color: "#c8960c", fontWeight: 700, letterSpacing: "1.5px", marginBottom: 6, fontFamily: "'Courier New', monospace" }}>KAMELS AI</div>}
+              {m.content}
+            </div>
+          </div>
+        ))}
+        {loading && (
+          <div style={{ display: "flex" }}>
+            <div style={{ background: "#0e1f10", border: "1px solid #1e3a20", borderRadius: "14px 14px 14px 4px", padding: "12px 16px" }}>
+              <div style={{ display: "flex", gap: 5 }}>
+                {[0,1,2].map(i => <div key={i} style={{ width: 7, height: 7, borderRadius: "50%", background: "#c8960c", animation: "pulse 1.2s ease-in-out infinite", animationDelay: `${i*0.2}s` }} />)}
+              </div>
+            </div>
+          </div>
+        )}
+        <div ref={bottomRef} />
+      </div>
+      <div style={{ display: "flex", gap: 10, borderTop: "1px solid #1e3a20", paddingTop: 16 }}>
+        <input
+          value={input} onChange={e => setInput(e.target.value)}
+          onKeyDown={e => e.key === "Enter" && !e.shiftKey && send()}
+          placeholder="Ask about devices, revenue, alerts, churn risks..."
+          style={{ ...inputStyle, flex: 1 }}
+        />
+        <button onClick={send} disabled={loading} style={{ ...btnPrimary, padding: "10px 22px", opacity: loading ? 0.6 : 1 }}>Send</button>
+      </div>
+    </div>
+  );
+}
+
+// ─── MAIN APP ─────────────────────────────────────────────────────────────────
+function App() {
+  const [page, setPage] = useState("dashboard");
+  const [businesses, setBusinesses] = useState(SEED_BUSINESSES);
+  const [employees, setEmployees] = useState(SEED_EMPLOYEES);
+  const [parents, setParents] = useState(SEED_PARENTS);
+  const [modal, setModal] = useState(null);
+  const [search, setSearch] = useState("");
+  const [selectedBiz, setSelectedBiz] = useState(null);
+
+  const totalDevices = employees.length + parents.length;
+  const activeDevices = [...employees, ...parents].filter(x => x.status === "Active").length;
+  const lowBattery = [...employees, ...parents].filter(x => x.battery < 20).length;
+  const offlineDevices = [...employees, ...parents].filter(x => x.status === "Offline").length;
+  const totalMRR = businesses.reduce((a, b) => a + b.monthlyNGN, 0) + parents.filter(p => p.subStatus === "Paid").length * 6400;
+
+  const navItems = [
+    { id: "dashboard", icon: "◈", label: "Dashboard" },
+    { id: "businesses", icon: "🏢", label: "Businesses" },
+    { id: "employees", icon: "👷", label: "Employees" },
+    { id: "parents", icon: "👨‍👧", label: "Parents & Kids" },
+    { id: "devices", icon: "📡", label: "Devices" },
+    { id: "ai", icon: "✦", label: "AI Assistant" },
+  ];
+
+  const filteredEmployees = employees.filter(e => !search || e.name.toLowerCase().includes(search.toLowerCase()) || e.deviceId.includes(search));
+  const filteredParents = parents.filter(p => !search || p.parentName.toLowerCase().includes(search.toLowerCase()) || p.childName.toLowerCase().includes(search.toLowerCase()));
+  const filteredBizEmployees = selectedBiz ? employees.filter(e => e.bizId === selectedBiz) : employees;
+
+  return (
+    <div style={{ display: "flex", minHeight: "100vh", background: "#060e07", fontFamily: "'DM Sans', system-ui, sans-serif", color: "#e2e8f0" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&display=swap');
+        * { box-sizing: border-box; }
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: #0a1a0b; }
+        ::-webkit-scrollbar-thumb { background: #1e3a20; border-radius: 10px; }
+        input::placeholder { color: #3a5a3a; }
+        input:focus, select:focus { border-color: #1a6b3c !important; outline: none; }
+        @keyframes pulse { 0%,100%{opacity:0.3;transform:scale(0.8)} 50%{opacity:1;transform:scale(1)} }
+        @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+        .page-enter { animation: fadeIn 0.25s ease forwards; }
+        tr:hover td { background: rgba(30,58,32,0.3) !important; }
+      `}</style>
+
+      {/* SIDEBAR */}
+      <div style={{ width: 220, background: "#030a04", borderRight: "1px solid #0e1f10", display: "flex", flexDirection: "column", flexShrink: 0, position: "sticky", top: 0, height: "100vh" }}>
+        {/* Logo */}
+        <div style={{ padding: "24px 20px 20px", borderBottom: "1px solid #0e1f10" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ width: 38, height: 38, background: "linear-gradient(135deg, #01411c, #1a6b3c)", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, fontWeight: 900, color: "#c8960c", fontFamily: "Georgia, serif" }}>K</div>
+            <div>
+              <div style={{ fontWeight: 800, fontSize: 16, color: "white", letterSpacing: "-0.5px" }}>Kamels</div>
+              <div style={{ fontSize: 10, color: "#4a7a4a", letterSpacing: "1.5px", fontFamily: "'Courier New', monospace" }}>ADMIN · NIGERIA</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Nav */}
+        <nav style={{ flex: 1, padding: "14px 12px" }}>
+          {navItems.map(n => (
+            <button key={n.id} onClick={() => { setPage(n.id); setSearch(""); }}
+              style={{
+                display: "flex", alignItems: "center", gap: 11, width: "100%", padding: "10px 12px", borderRadius: 9,
+                background: page === n.id ? "linear-gradient(135deg, rgba(1,65,28,0.8), rgba(26,107,60,0.5))" : "transparent",
+                border: page === n.id ? "1px solid #1e3a20" : "1px solid transparent",
+                color: page === n.id ? "#e8f5e8" : "#64748b", cursor: "pointer", fontSize: 13.5, fontWeight: page === n.id ? 600 : 400,
+                marginBottom: 3, textAlign: "left", transition: "all 0.15s"
+              }}>
+              <span style={{ fontSize: 16 }}>{n.icon}</span>
+              {n.label}
+              {n.id === "ai" && <span style={{ marginLeft: "auto", fontSize: 8, background: "#c8960c", color: "#030a04", padding: "2px 5px", borderRadius: 4, fontWeight: 800, letterSpacing: "0.5px" }}>AI</span>}
+            </button>
+          ))}
+        </nav>
+
+        {/* Status bar */}
+        <div style={{ padding: "14px 16px", borderTop: "1px solid #0e1f10" }}>
+          {lowBattery > 0 && <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 8, background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: 7, padding: "7px 10px" }}>
+            <span style={{ fontSize: 14 }}>🔋</span>
+            <span style={{ fontSize: 11, color: "#f87171" }}>{lowBattery} low battery alert{lowBattery > 1 ? "s" : ""}</span>
+          </div>}
+          {offlineDevices > 0 && <div style={{ display: "flex", alignItems: "center", gap: 7, background: "rgba(100,116,139,0.1)", border: "1px solid rgba(100,116,139,0.2)", borderRadius: 7, padding: "7px 10px" }}>
+            <span style={{ fontSize: 14 }}>📴</span>
+            <span style={{ fontSize: 11, color: "#94a3b8" }}>{offlineDevices} device{offlineDevices > 1 ? "s" : ""} offline</span>
+          </div>}
+          <div style={{ fontSize: 10, color: "#2a4a2a", marginTop: 10, textAlign: "center", fontFamily: "'Courier New', monospace" }}>v1.0.0 · ₦1,600 = $1</div>
+        </div>
+      </div>
+
+      {/* MAIN */}
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, overflowX: "hidden" }}>
+
+        {/* Top bar */}
+        <div style={{ background: "#060e07", borderBottom: "1px solid #0e1f10", padding: "14px 32px", display: "flex", alignItems: "center", justifyContent: "space-between", position: "sticky", top: 0, zIndex: 50 }}>
+          <div>
+            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: "white" }}>
+              {navItems.find(n => n.id === page)?.label}
+            </h1>
+            <div style={{ fontSize: 11, color: "#3a6a3a", marginTop: 1, fontFamily: "'Courier New', monospace" }}>
+              {new Date().toLocaleDateString("en-NG", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 10 }}>
+            {page === "businesses" && <button style={btnPrimary} onClick={() => setModal("business")}>+ Register Business</button>}
+            {page === "employees" && <button style={btnPrimary} onClick={() => setModal("employee")}>+ Add Employee</button>}
+            {page === "parents" && <button style={btnPrimary} onClick={() => setModal("parent")}>+ Register Parent</button>}
+            {page === "devices" && <button style={{ ...btnPrimary, background: "linear-gradient(135deg, #c8960c, #a07808)" }} onClick={() => setModal("employee")}>+ Assign Device</button>}
+          </div>
+        </div>
+
+        {/* PAGE CONTENT */}
+        <div style={{ flex: 1, padding: "28px 32px", overflowY: "auto" }} className="page-enter">
+
+          {/* ── DASHBOARD ── */}
+          {page === "dashboard" && (
+            <div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 16, marginBottom: 28 }}>
+                <KPICard label="Total Businesses" value={businesses.length} sub={`${businesses.filter(b=>b.status==="Active").length} active`} accent="#22c55e" icon="🏢" />
+                <KPICard label="Total Employees" value={employees.length} sub="KamelsPro boots" accent="#c8960c" icon="👷" />
+                <KPICard label="Kids Registered" value={parents.length} sub="KamelsKids shoes" accent="#60a5fa" icon="👟" />
+                <KPICard label="Active Devices" value={activeDevices} sub={`of ${totalDevices} total`} accent="#a78bfa" icon="📡" />
+                <KPICard label="Est. Monthly Revenue" value={fmt(totalMRR)} sub={`≈ ${fmtUSD(totalMRR)} USD`} accent="#c8960c" icon="₦" />
+              </div>
+
+              {/* Alert strip */}
+              {(lowBattery > 0 || offlineDevices > 0) && (
+                <div style={{ display: "flex", gap: 12, marginBottom: 24, flexWrap: "wrap" }}>
+                  {[...employees, ...parents].filter(x => x.battery < 20 && x.battery > 0).map(x => (
+                    <div key={x.deviceId} style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: 9, padding: "10px 16px", fontSize: 12, color: "#fca5a5", display: "flex", alignItems: "center", gap: 8 }}>
+                      <span>🔋</span>
+                      <span><strong>{"name" in x ? x.name : x.childName}</strong> — {x.battery}% battery · {x.deviceId}</span>
+                    </div>
+                  ))}
+                  {[...employees, ...parents].filter(x => x.status === "Offline").map(x => (
+                    <div key={x.deviceId} style={{ background: "rgba(100,116,139,0.1)", border: "1px solid rgba(100,116,139,0.25)", borderRadius: 9, padding: "10px 16px", fontSize: 12, color: "#94a3b8", display: "flex", alignItems: "center", gap: 8 }}>
+                      <span>📴</span>
+                      <span><strong>{"name" in x ? x.name : x.childName}</strong> — offline · last ping {x.lastPing}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Two column summary */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+                {/* Businesses */}
+                <div style={{ background: "#0a1a0b", border: "1px solid #1e3a20", borderRadius: 14, overflow: "hidden" }}>
+                  <div style={{ padding: "16px 20px", borderBottom: "1px solid #1e3a20", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span style={{ fontWeight: 700, fontSize: 14 }}>Top Businesses</span>
+                    <button onClick={() => setPage("businesses")} style={{ background: "none", border: "none", color: "#c8960c", fontSize: 12, cursor: "pointer" }}>View all →</button>
+                  </div>
+                  <div>
+                    {businesses.slice(0, 4).map((b, i) => (
+                      <div key={b.id} style={{ padding: "13px 20px", borderBottom: i < 3 ? "1px solid #0e1f10" : "none", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: 13, color: "#e2e8f0" }}>{b.name}</div>
+                          <div style={{ fontSize: 11, color: "#4a7a4a", marginTop: 2 }}>{b.sector} · {b.employees} employees</div>
+                        </div>
+                        <div style={{ textAlign: "right" }}>
+                          <div style={{ fontWeight: 700, fontSize: 13, color: "#c8960c" }}>{fmt(b.monthlyNGN)}</div>
+                          <Badge label={b.status} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                {/* Recent parents */}
+                <div style={{ background: "#0a1a0b", border: "1px solid #1e3a20", borderRadius: 14, overflow: "hidden" }}>
+                  <div style={{ padding: "16px 20px", borderBottom: "1px solid #1e3a20", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span style={{ fontWeight: 700, fontSize: 14 }}>Recent Parent Registrations</span>
+                    <button onClick={() => setPage("parents")} style={{ background: "none", border: "none", color: "#c8960c", fontSize: 12, cursor: "pointer" }}>View all →</button>
+                  </div>
+                  <div>
+                    {parents.slice(0, 4).map((p, i) => (
+                      <div key={p.id} style={{ padding: "13px 20px", borderBottom: i < 3 ? "1px solid #0e1f10" : "none", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: 13, color: "#e2e8f0" }}>{p.parentName}</div>
+                          <div style={{ fontSize: 11, color: "#4a7a4a", marginTop: 2 }}>→ {p.childName} · {p.school.split(",")[0]}</div>
+                        </div>
+                        <div style={{ textAlign: "right", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+                          <Badge label={p.plan} type="Active" />
+                          <BatteryBar val={p.battery} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ── BUSINESSES ── */}
+          {page === "businesses" && (
+            <div>
+              <div style={{ display: "flex", gap: 12, marginBottom: 20 }}>
+                <input style={{ ...inputStyle, maxWidth: 320 }} placeholder="Search businesses..." value={search} onChange={e => setSearch(e.target.value)} />
+              </div>
+              <div style={{ background: "#0a1a0b", border: "1px solid #1e3a20", borderRadius: 14, overflow: "hidden" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr style={{ background: "#060e07" }}>
+                      {["Business", "Sector", "Contact", "Employees / Devices", "Monthly Rev.", "Tier", "Status", ""].map(h => (
+                        <th key={h} style={{ padding: "13px 16px", textAlign: "left", fontSize: 11, color: "#3a6a3a", fontWeight: 700, letterSpacing: "1px", fontFamily: "'Courier New', monospace", borderBottom: "1px solid #0e1f10", whiteSpace: "nowrap" }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {businesses.filter(b => !search || b.name.toLowerCase().includes(search.toLowerCase())).map(b => (
+                      <tr key={b.id} style={{ cursor: "pointer" }} onClick={() => { setSelectedBiz(b.id); setPage("employees"); }}>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}>
+                          <div style={{ fontWeight: 600, fontSize: 13 }}>{b.name}</div>
+                          <div style={{ fontSize: 11, color: "#3a6a3a", fontFamily: "'Courier New', monospace" }}>{b.id}</div>
+                        </td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b", fontSize: 13, color: "#94a3b8" }}>{b.sector}</td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}>
+                          <div style={{ fontSize: 13 }}>{b.contact}</div>
+                          <div style={{ fontSize: 11, color: "#3a6a3a" }}>{b.phone}</div>
+                        </td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b", textAlign: "center" }}>
+                          <span style={{ fontSize: 14, fontWeight: 700, color: "#c8960c" }}>{b.employees}</span>
+                          <span style={{ fontSize: 11, color: "#3a6a3a" }}> / {b.devices} active</span>
+                        </td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}>
+                          <div style={{ fontWeight: 700, color: "#22c55e", fontSize: 13 }}>{fmt(b.monthlyNGN)}</div>
+                          <div style={{ fontSize: 11, color: "#3a6a3a" }}>{fmtUSD(b.monthlyNGN)}</div>
+                        </td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}>
+                          <span style={{ fontSize: 11, fontFamily: "'Courier New', monospace", color: "#c8960c", background: "rgba(200,150,12,0.1)", padding: "3px 9px", borderRadius: 4 }}>{b.tier}</span>
+                        </td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}><Badge label={b.status} /></td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b", fontSize: 11, color: "#1a6b3c", whiteSpace: "nowrap" }}>View employees →</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* ── EMPLOYEES ── */}
+          {page === "employees" && (
+            <div>
+              <div style={{ display: "flex", gap: 12, marginBottom: 20, alignItems: "center" }}>
+                <input style={{ ...inputStyle, maxWidth: 280 }} placeholder="Search employees..." value={search} onChange={e => setSearch(e.target.value)} />
+                <select style={{ ...selectStyle, width: "auto" }} value={selectedBiz || ""} onChange={e => setSelectedBiz(e.target.value || null)}>
+                  <option value="">All businesses</option>
+                  {businesses.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+                {selectedBiz && <button onClick={() => setSelectedBiz(null)} style={btnSecondary}>Clear filter</button>}
+              </div>
+              <div style={{ background: "#0a1a0b", border: "1px solid #1e3a20", borderRadius: 14, overflow: "hidden" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr style={{ background: "#060e07" }}>
+                      {["Employee", "Company", "Role", "Device ID", "Location", "Battery", "Status", "Subscription"].map(h => (
+                        <th key={h} style={{ padding: "13px 16px", textAlign: "left", fontSize: 11, color: "#3a6a3a", fontWeight: 700, letterSpacing: "1px", fontFamily: "'Courier New', monospace", borderBottom: "1px solid #0e1f10", whiteSpace: "nowrap" }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredBizEmployees.filter(e => !search || e.name.toLowerCase().includes(search.toLowerCase()) || e.deviceId.includes(search)).map(e => {
+                      const biz = businesses.find(b => b.id === e.bizId);
+                      return (
+                        <tr key={e.id}>
+                          <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}>
+                            <div style={{ fontWeight: 600, fontSize: 13 }}>{e.name}</div>
+                            <div style={{ fontSize: 11, color: "#3a6a3a", fontFamily: "'Courier New', monospace" }}>{e.bootSize}</div>
+                          </td>
+                          <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b", fontSize: 12, color: "#94a3b8", maxWidth: 160 }}><div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{biz?.name}</div></td>
+                          <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b", fontSize: 12, color: "#94a3b8" }}>{e.role}</td>
+                          <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b", fontFamily: "'Courier New', monospace", fontSize: 12, color: "#c8960c" }}>{e.deviceId}</td>
+                          <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}>
+                            <div style={{ fontSize: 12, color: "#e2e8f0" }}>{e.lastSeen}</div>
+                            <div style={{ fontSize: 10, color: "#3a6a3a" }}>{e.lastPing}</div>
+                          </td>
+                          <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}><BatteryBar val={e.battery} /></td>
+                          <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}><Badge label={e.status} /></td>
+                          <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}><Badge label={e.subStatus} /></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* ── PARENTS & KIDS ── */}
+          {page === "parents" && (
+            <div>
+              <div style={{ display: "flex", gap: 12, marginBottom: 20 }}>
+                <input style={{ ...inputStyle, maxWidth: 320 }} placeholder="Search parent or child name..." value={search} onChange={e => setSearch(e.target.value)} />
+              </div>
+              <div style={{ background: "#0a1a0b", border: "1px solid #1e3a20", borderRadius: 14, overflow: "hidden" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr style={{ background: "#060e07" }}>
+                      {["Parent / Guardian", "Child", "School", "Device ID", "Location", "Battery", "Plan", "Status"].map(h => (
+                        <th key={h} style={{ padding: "13px 16px", textAlign: "left", fontSize: 11, color: "#3a6a3a", fontWeight: 700, letterSpacing: "1px", fontFamily: "'Courier New', monospace", borderBottom: "1px solid #0e1f10", whiteSpace: "nowrap" }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredParents.map(p => (
+                      <tr key={p.id}>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}>
+                          <div style={{ fontWeight: 600, fontSize: 13 }}>{p.parentName}</div>
+                          <div style={{ fontSize: 11, color: "#3a6a3a" }}>{p.phone}</div>
+                        </td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}>
+                          <div style={{ fontWeight: 600, fontSize: 13 }}>{p.childName}</div>
+                          <div style={{ fontSize: 11, color: "#3a6a3a" }}>Age {p.age} · {p.shoeSize}</div>
+                        </td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b", fontSize: 12, color: "#94a3b8", maxWidth: 160 }}><div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.school}</div></td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b", fontFamily: "'Courier New', monospace", fontSize: 12, color: "#c8960c" }}>{p.deviceId}</td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}>
+                          <div style={{ fontSize: 12, color: "#e2e8f0" }}>{p.lastSeen}</div>
+                          <div style={{ fontSize: 10, color: "#3a6a3a" }}>{p.lastPing}</div>
+                        </td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}><BatteryBar val={p.battery} /></td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}>
+                          <span style={{ fontSize: 11, fontFamily: "'Courier New', monospace", color: "#60a5fa", background: "rgba(96,165,250,0.1)", padding: "3px 9px", borderRadius: 4 }}>{p.plan}</span>
+                        </td>
+                        <td style={{ padding: "13px 16px", borderBottom: "1px solid #0a1a0b" }}><Badge label={p.status} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* ── DEVICES ── */}
+          {page === "devices" && (
+            <div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 14, marginBottom: 24 }}>
+                <KPICard label="Total Devices" value={totalDevices} accent="#22c55e" icon="📡" />
+                <KPICard label="Active Now" value={activeDevices} sub="pinging" accent="#60a5fa" icon="✅" />
+                <KPICard label="Low Battery" value={lowBattery} sub="< 20%" accent="#f59e0b" icon="🔋" />
+                <KPICard label="Offline" value={offlineDevices} sub="> 1hr no ping" accent="#ef4444" icon="📴" />
+              </div>
+              <div style={{ background: "#0a1a0b", border: "1px solid #1e3a20", borderRadius: 14, overflow: "hidden" }}>
+                <div style={{ padding: "14px 20px", borderBottom: "1px solid #0e1f10", fontSize: 12, color: "#3a6a3a", fontFamily: "'Courier New', monospace", letterSpacing: "1px" }}>ALL DEVICES — KPRO BOOTS + KKIDS SHOES</div>
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr style={{ background: "#060e07" }}>
+                      {["Device ID", "Type", "Assigned To", "Organisation/School", "Battery", "Last Ping", "Status"].map(h => (
+                        <th key={h} style={{ padding: "12px 16px", textAlign: "left", fontSize: 11, color: "#3a6a3a", fontWeight: 700, letterSpacing: "1px", fontFamily: "'Courier New', monospace", borderBottom: "1px solid #0e1f10" }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {employees.map(e => {
+                      const biz = businesses.find(b => b.id === e.bizId);
+                      return (
+                        <tr key={e.deviceId}>
+                          <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b", fontFamily: "'Courier New', monospace", fontSize: 12, color: "#c8960c" }}>{e.deviceId}</td>
+                          <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b" }}><span style={{ fontSize: 11, background: "rgba(200,150,12,0.12)", color: "#c8960c", padding: "2px 8px", borderRadius: 4, fontFamily: "'Courier New', monospace" }}>KPro Boot</span></td>
+                          <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b", fontSize: 13 }}>{e.name}</td>
+                          <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b", fontSize: 12, color: "#94a3b8" }}>{biz?.name}</td>
+                          <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b" }}><BatteryBar val={e.battery} /></td>
+                          <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b", fontSize: 11, color: "#3a6a3a" }}>{e.lastPing}</td>
+                          <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b" }}><Badge label={e.status} /></td>
+                        </tr>
+                      );
+                    })}
+                    {parents.map(p => (
+                      <tr key={p.deviceId}>
+                        <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b", fontFamily: "'Courier New', monospace", fontSize: 12, color: "#60a5fa" }}>{p.deviceId}</td>
+                        <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b" }}><span style={{ fontSize: 11, background: "rgba(96,165,250,0.12)", color: "#60a5fa", padding: "2px 8px", borderRadius: 4, fontFamily: "'Courier New', monospace" }}>KKids Shoe</span></td>
+                        <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b", fontSize: 13 }}>{p.childName}</td>
+                        <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b", fontSize: 12, color: "#94a3b8" }}>{p.school.split(",")[0]}</td>
+                        <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b" }}><BatteryBar val={p.battery} /></td>
+                        <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b", fontSize: 11, color: "#3a6a3a" }}>{p.lastPing}</td>
+                        <td style={{ padding: "12px 16px", borderBottom: "1px solid #0a1a0b" }}><Badge label={p.status} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* ── AI ASSISTANT ── */}
+          {page === "ai" && (
+            <div style={{ height: "calc(100vh - 180px)", display: "flex", flexDirection: "column" }}>
+              <div style={{ marginBottom: 16, padding: "14px 18px", background: "rgba(200,150,12,0.08)", border: "1px solid rgba(200,150,12,0.2)", borderRadius: 10, fontSize: 12, color: "#a0843a" }}>
+                ✦ This AI has full read access to your platform data — {businesses.length} businesses, {employees.length} employees, {parents.length} parents registered. Ask about device health, revenue, churn risk, or operational priorities.
+              </div>
+              <div style={{ flex: 1, background: "#0a1a0b", border: "1px solid #1e3a20", borderRadius: 14, padding: "20px 24px", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+                <AIAssistant businesses={businesses} employees={employees} parents={parents} />
+              </div>
+            </div>
+          )}
+
+        </div>
+      </div>
+
+      {/* MODALS */}
+      {modal === "business" && <RegisterBusinessModal onClose={() => setModal(null)} onSave={(b) => setBusinesses(prev => [...prev, b])} />}
+      {modal === "employee" && <RegisterEmployeeModal businesses={businesses} onClose={() => setModal(null)} onSave={(e) => setEmployees(prev => [...prev, e])} />}
+      {modal === "parent" && <RegisterParentModal onClose={() => setModal(null)} onSave={(p) => setParents(prev => [...prev, p])} />}
+    </div>
+  );
+}
+
+
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(React.createElement(App));
+</script>
+</body>
+</html>
